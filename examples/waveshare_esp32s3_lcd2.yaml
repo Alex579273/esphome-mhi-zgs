@@ -386,7 +386,7 @@ font:
     id: small
     size: 15
     bpp: 2
-    glyphs: ' !"#$%&''()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[]^_`abcdefghijklmnopqrstuvwxyz{|}~°АБВГДЕЖЗИЙКЛМНОПРСТУФХЦЧШЩЬЭЮЯабвгдежзийклмнопрстуфхцчшщыьэюя'
+    glyphs: ' !"#$%&''()*+,-./\0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[]^_`abcdefghijklmnopqrstuvwxyz{|}~°АБВГДЕЖЗИЙКЛМНОПРСТУФХЦЧШЩЬЭЮЯабвгдежзийклмнопрстуфхцчшщыьэюя'
     
 # ============================================================================
 # БЛОК 5: ДИСПЛЕЙ ST7789T3 (CUSTOM init!!!)
@@ -521,7 +521,19 @@ display:
         snprintf(hor_buf, sizeof(hor_buf), "%s", known ? "OFF" : "---");
       } else {
         snprintf(vert_buf, sizeof(vert_buf), "%s", mhi_zgs::MHIZGSClimate::vert_code_to_str(ac->get_vert_code()));
-        snprintf(hor_buf, sizeof(hor_buf), "%s", mhi_zgs::MHIZGSClimate::hor_code_to_str(ac->get_hor_code()));
+        switch (ac->get_hor_code()) {
+          case mhi_zgs::MHIZGSClimate::kHorOff:          snprintf(hor_buf, sizeof(hor_buf), "OFF");     break;
+          case mhi_zgs::MHIZGSClimate::kHorSwing:        snprintf(hor_buf, sizeof(hor_buf), "SWING");   break;
+          case mhi_zgs::MHIZGSClimate::kHorBothLeft:     snprintf(hor_buf, sizeof(hor_buf), "/ /");      break;
+          case mhi_zgs::MHIZGSClimate::kHorLeftCenter:   snprintf(hor_buf, sizeof(hor_buf), "/ |");      break;
+          case mhi_zgs::MHIZGSClimate::kHorBothCenter:   snprintf(hor_buf, sizeof(hor_buf), "| |");      break;
+          case mhi_zgs::MHIZGSClimate::kHorCenterRight:  snprintf(hor_buf, sizeof(hor_buf), "| \\");     break;
+          case mhi_zgs::MHIZGSClimate::kHorBothRight:    snprintf(hor_buf, sizeof(hor_buf), "\\ \\");    break;
+          case mhi_zgs::MHIZGSClimate::kHorOutwards:     snprintf(hor_buf, sizeof(hor_buf), "/ \\");     break;
+          case mhi_zgs::MHIZGSClimate::kHorInwards:      snprintf(hor_buf, sizeof(hor_buf), "\\ /");     break;
+          case mhi_zgs::MHIZGSClimate::kHor3dAuto:      snprintf(hor_buf, sizeof(hor_buf), "3D_AUTO"); break;
+          default:                                       snprintf(hor_buf, sizeof(hor_buf), "?");       break;
+        }
       }
 
       if (!known) {
