@@ -523,15 +523,15 @@ display:
         snprintf(vert_buf, sizeof(vert_buf), "%s", mhi_zgs::MHIZGSClimate::vert_code_to_str(ac->get_vert_code()));
         switch (ac->get_hor_code()) {
           case mhi_zgs::MHIZGSClimate::kHorOff:          snprintf(hor_buf, sizeof(hor_buf), "OFF");     break;
-          case mhi_zgs::MHIZGSClimate::kHorSwing:        snprintf(hor_buf, sizeof(hor_buf), "SWING");   break;
-          case mhi_zgs::MHIZGSClimate::kHorBothLeft:     snprintf(hor_buf, sizeof(hor_buf), "/ /");      break;
-          case mhi_zgs::MHIZGSClimate::kHorLeftCenter:   snprintf(hor_buf, sizeof(hor_buf), "/ |");      break;
-          case mhi_zgs::MHIZGSClimate::kHorBothCenter:   snprintf(hor_buf, sizeof(hor_buf), "| |");      break;
-          case mhi_zgs::MHIZGSClimate::kHorCenterRight:  snprintf(hor_buf, sizeof(hor_buf), "| \\");     break;
-          case mhi_zgs::MHIZGSClimate::kHorBothRight:    snprintf(hor_buf, sizeof(hor_buf), "\\ \\");    break;
-          case mhi_zgs::MHIZGSClimate::kHorOutwards:     snprintf(hor_buf, sizeof(hor_buf), "/ \\");     break;
-          case mhi_zgs::MHIZGSClimate::kHorInwards:      snprintf(hor_buf, sizeof(hor_buf), "\\ /");     break;
-          case mhi_zgs::MHIZGSClimate::kHor3dAuto:      snprintf(hor_buf, sizeof(hor_buf), "3D_AUTO"); break;
+          case mhi_zgs::MHIZGSClimate::kHorSwing:        snprintf(hor_buf, sizeof(hor_buf), "< - >");   break;
+          case mhi_zgs::MHIZGSClimate::kHorBothLeft:     snprintf(hor_buf, sizeof(hor_buf), "/  /");      break;
+          case mhi_zgs::MHIZGSClimate::kHorLeftCenter:   snprintf(hor_buf, sizeof(hor_buf), "/  |");      break;
+          case mhi_zgs::MHIZGSClimate::kHorBothCenter:   snprintf(hor_buf, sizeof(hor_buf), "|  |");      break;
+          case mhi_zgs::MHIZGSClimate::kHorCenterRight:  snprintf(hor_buf, sizeof(hor_buf), "|  \\");     break;
+          case mhi_zgs::MHIZGSClimate::kHorBothRight:    snprintf(hor_buf, sizeof(hor_buf), "\\  \\");    break;
+          case mhi_zgs::MHIZGSClimate::kHorOutwards:     snprintf(hor_buf, sizeof(hor_buf), "/  \\");     break;
+          case mhi_zgs::MHIZGSClimate::kHorInwards:      snprintf(hor_buf, sizeof(hor_buf), "\\  /");     break;
+          case mhi_zgs::MHIZGSClimate::kHor3dAuto:      snprintf(hor_buf, sizeof(hor_buf), "< 3D >"); break;
           default:                                       snprintf(hor_buf, sizeof(hor_buf), "?");       break;
         }
       }
