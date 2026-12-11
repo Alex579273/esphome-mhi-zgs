@@ -1,0 +1,628 @@
+# ======================================================================================
+# БЛОК 1: СИСТЕМНОЕ ЯДРО И НАСТРОЙКИ СБОРКИ 
+# Waveshare ESP32-S3-LCD-2, ST7789T3, 240*320, w/o touch
+# ======================================================================================
+esphome:
+  name: ac-gateway
+  friendly_name: mhi_ac
+  name_add_mac_suffix: false
+
+esp32:
+  board: esp32-s3-devkitc-1
+  variant: esp32s3
+  flash_size: 16MB
+  watchdog_timeout: 15s
+  framework:
+    type: esp-idf
+    advanced:
+      flash_chip: generic
+      
+psram:
+  mode: octal
+  speed: 80MHz
+  
+# Универсальный компонент лежит в components/mhi_zgs.
+
+#external_components:
+#  - source:
+#      type: local
+#      path: components
+
+external_components:
+  - source:
+      type: git
+      url: https://github.com/Alex579273/esphome-mhi-zgs
+    components: [mhi_zgs]
+
+# ============================================================================
+# БЛОК 2: СЕТЕВЫЕ ИНТЕРФЕЙСЫ (LOG, WIFI, WEB-SERVER, OTA, MQTT)
+# ============================================================================
+logger:
+  hardware_uart: USB_SERIAL_JTAG
+  level: WARN
+
+wifi:
+  ssid: !secret wifi_ssid
+  password: !secret wifi_password
+  ap:
+    ssid: "AC_AP"
+    password: !secret ap_password
+  id: my_wifi
+  use_psram: true
+  reboot_timeout: 5min
+
+web_server:
+  port: 80
+  version: 3
+  auth:
+    username: !secret web_server_user
+    password: !secret web_server_password
+    type: digest
+
+ota:
+  - platform: esphome
+    password: !secret ota_password
+
+mqtt:
+  broker: !secret mqtt_broker_ip
+  username: !secret mqtt_user
+  password: !secret mqtt_password
+  id: mqtt_client
+  client_id: ac-gateway
+  keepalive: 60s
+  discovery: false
+  idf_send_async: true
+   # PLC-grade: публикация не блокирует основной loop даже при плохой сети.
+  publish_nan_as_none: true
+  birth_message:
+    topic: home/devices/climate/ac01/availability
+    payload: online
+    qos: 1
+    retain: true
+  shutdown_message:
+    topic: home/devices/climate/ac01/availability
+    payload: offline
+    qos: 1
+    retain: true
+  will_message:
+    topic: home/devices/climate/ac01/availability
+    payload: offline
+    qos: 1
+    retain: true
+
+  on_json_message:
+    topic: home/devices/climate/ac01/set
+    qos: 0
+    then:
+      - lambda: |-
+          if (x["cmd"].is<const char *>()) {
+            if (strcmp(x["cmd"].as<const char *>(), "restart") == 0) {
+              id(restart_panel_btn).press();
+            }
+            return;
+          }
+
+          auto *ac = id(mhi_ac);
+          mhi_zgs::MHIZGSClimate::Command cmd = ac->get_command();
+
+          if (x["power"].is<const char *>()) {
+            cmd.power_on = strcmp(x["power"].as<const char *>(), "ON") == 0;
+          } else if (x["power"].is<bool>()) {
+            cmd.power_on = x["power"].as<bool>();
+          }
+
+          if (x["mode"].is<const char *>()) {
+            const char *m = x["mode"].as<const char *>();
+            if (strcmp(m, "off") == 0) {
+              cmd.power_on = false;
+            } else {
+              uint8_t code = 0;
+              if (!mhi_zgs::MHIZGSClimate::mode_from_string(m, code)) return;
+              cmd.power_on = true;
+              cmd.mode_code = code;
+            }
+          }
+
+          if (x["target_temp"].is<float>() || x["target_temp"].is<int>()) {
+            const float v = x["target_temp"].as<float>();
+            if (!std::isfinite(v)) return;
+            int iv = static_cast<int>(lroundf(v));
+            if (iv < mhi_zgs::MHIZGSClimate::kMinTemperatureC) iv = mhi_zgs::MHIZGSClimate::kMinTemperatureC;
+            if (iv > mhi_zgs::MHIZGSClimate::kMaxTemperatureC) iv = mhi_zgs::MHIZGSClimate::kMaxTemperatureC;
+            cmd.temperature_c = static_cast<uint8_t>(iv);
+          }
+
+          if (x["fan"].is<const char *>()) {
+            uint8_t code = 0;
+            if (!mhi_zgs::MHIZGSClimate::fan_from_string(x["fan"].as<const char *>(), code)) return;
+            cmd.fan_code = code;
+          }
+
+          bool have_turbo = false, turbo_on = false, have_eco = false, eco_on = false;
+          if (x["turbo"].is<const char *>()) {
+            have_turbo = true;
+            turbo_on = strcmp(x["turbo"].as<const char *>(), "ON") == 0;
+          } else if (x["turbo"].is<bool>()) {
+            have_turbo = true;
+            turbo_on = x["turbo"].as<bool>();
+          }
+          if (x["eco"].is<const char *>()) {
+            have_eco = true;
+            eco_on = strcmp(x["eco"].as<const char *>(), "ON") == 0;
+          } else if (x["eco"].is<bool>()) {
+            have_eco = true;
+            eco_on = x["eco"].as<bool>();
+          }
+          if (have_turbo && turbo_on) {
+            cmd.fan_code = mhi_zgs::MHIZGSClimate::kFanHiPower;
+          } else if (have_eco && eco_on) {
+            cmd.fan_code = mhi_zgs::MHIZGSClimate::kFanEconomy;
+          } else if (have_turbo && !turbo_on && cmd.fan_code == mhi_zgs::MHIZGSClimate::kFanHiPower) {
+            cmd.fan_code = mhi_zgs::MHIZGSClimate::kFanAuto;
+          } else if (have_eco && !eco_on && cmd.fan_code == mhi_zgs::MHIZGSClimate::kFanEconomy) {
+            cmd.fan_code = mhi_zgs::MHIZGSClimate::kFanAuto;
+          }
+
+          if (x["swing_v"].is<const char *>()) {
+            uint8_t code = 0;
+            if (!mhi_zgs::MHIZGSClimate::vert_from_string(x["swing_v"].as<const char *>(), code)) return;
+            cmd.vert_code = code;
+          }
+          if (x["swing_h"].is<const char *>()) {
+            uint8_t code = 0;
+            if (!mhi_zgs::MHIZGSClimate::hor_from_string(x["swing_h"].as<const char *>(), code)) return;
+            cmd.hor_code = code;
+          }
+
+          if (x["clean"].is<const char *>()) {
+            cmd.clean = strcmp(x["clean"].as<const char *>(), "ON") == 0;
+          } else if (x["clean"].is<bool>()) {
+            cmd.clean = x["clean"].as<bool>();
+          }
+          if (x["allergen"].is<const char *>()) {
+            cmd.allergen = strcmp(x["allergen"].as<const char *>(), "ON") == 0;
+          } else if (x["allergen"].is<bool>()) {
+            cmd.allergen = x["allergen"].as<bool>();
+          }
+
+          if (x["timer"].is<const char *>()) {
+            uint8_t tm = 0;
+            if (!mhi_zgs::MHIZGSClimate::timer_mode_from_string(x["timer"].as<const char *>(), tm)) return;
+            cmd.timer_mode = tm;
+          }
+
+          ac->send_command(cmd);
+
+  on_connect:
+    then:
+      - script.execute: publish_ac_state
+      
+# ============================================================================
+# БЛОК 3: АППАРАТНАЯ ПЕРИФЕРИЯ (ИК-ШЛЮЗ, ДАТЧИК КЛИМАТА)
+# ============================================================================      
+i2c:
+  id: bus_i2c
+  sda: GPIO48
+  scl: GPIO47
+  scan: true
+  
+spi:
+  id: bus_spi
+  clk_pin: GPIO39
+  mosi_pin: GPIO38
+
+remote_transmitter:
+  id: ir_transmitter
+  pin: GPIO07
+  carrier_duty_percent: 50%
+  non_blocking: true
+
+remote_receiver:
+  id: receiver_tsop
+  pin:
+    number: GPIO16
+    inverted: true
+    mode: INPUT_PULLUP
+  filter: 50us
+
+# ============================================================================
+# БЛОК 4: КЛИМАТ (универсальный компонент) + ЛОКАЛЬНАЯ АВТОМАТИКА
+# ============================================================================
+climate:
+  - platform: mhi_zgs
+    id: mhi_ac
+    name: "Climate"
+    internal: true
+    transmitter_id: ir_transmitter
+    receiver_id: receiver_tsop
+    # Нативный триггер ESPHome: любая публикация состояния -> MQTT state.
+    on_state:
+      then:
+        - script.execute: publish_ac_state
+    # Кастомный триггер компонента: принят валидный кадр с физического пульта.    
+    on_remote_state:
+      then:
+        - logger.log:
+            format: "MHI: accepted frame from IR remote"
+            level: INFO
+
+# ---- Публикация состояния в MQTT (топик платы, не компонента) ----
+script:
+  - id: publish_ac_state
+    mode: restart
+    then:
+      - mqtt.publish_json:
+          topic: home/devices/climate/ac01/state
+          qos: 0
+          retain: true
+          payload: |-
+            auto *ac = id(mhi_ac);
+            const bool on = ac->get_power_on();
+            const uint8_t f = ac->get_fan_code();
+            root["known"] = ac->get_state_known();
+            root["power"] = on ? "ON" : "OFF";
+            root["mode"] = on ? mhi_zgs::MHIZGSClimate::mode_code_to_str(ac->get_mode_code()) : "off";
+            root["target_temp"] = static_cast<int>(lroundf(ac->target_temperature));
+            if (std::isfinite(ac->current_temperature)) {
+              root["current_temp"] = roundf(ac->current_temperature * 10.0f) / 10.0f;
+            } else {
+              root["current_temp"] = nullptr;
+            }
+            const char *fan_str = "auto";
+            if (f == mhi_zgs::MHIZGSClimate::kFanLow || f == mhi_zgs::MHIZGSClimate::kFanEconomy) {
+              fan_str = "low";
+            } else if (f == mhi_zgs::MHIZGSClimate::kFanMedium) {
+              fan_str = "medium";
+            } else if (f == mhi_zgs::MHIZGSClimate::kFanHigh || f == mhi_zgs::MHIZGSClimate::kFanHiPower) {
+              fan_str = "high";
+            }
+            root["fan"] = fan_str;
+            root["swing_v"] = mhi_zgs::MHIZGSClimate::vert_code_to_str(ac->get_vert_code());
+            root["swing_h"] = mhi_zgs::MHIZGSClimate::hor_code_to_str(ac->get_hor_code());
+            root["turbo"] = (on && f == mhi_zgs::MHIZGSClimate::kFanHiPower) ? "ON" : "OFF";
+            root["eco"] = (on && f == mhi_zgs::MHIZGSClimate::kFanEconomy) ? "ON" : "OFF";
+            root["clean"] = ac->get_clean() ? "ON" : "OFF";
+            root["allergen"] = ac->get_allergen() ? "ON" : "OFF";
+            root["auto_offset"] = static_cast<int>(ac->get_auto_offset());
+            root["timer"] = mhi_zgs::MHIZGSClimate::timer_mode_to_str(ac->get_timer_mode());
+
+# ---- Датчики метеостанции из Home Assistant + служебные ----
+sensor:
+  - platform: mqtt_subscribe
+    name: "Outdoor Temperature"
+    id: outdoor_temp_sub
+    topic: home/weather/temperature
+    internal: true
+  - platform: mqtt_subscribe
+    name: "Outdoor Humidity"
+    id: outdoor_humidity_sub
+    topic: home/weather/humidity
+    internal: true
+  - platform: uptime
+    id: device_uptime
+    update_interval: 60s
+    internal: true
+  - platform: wifi_signal
+    id: wifi_rssi
+    update_interval: 60s
+    internal: true
+  - platform: sht3xd
+    i2c_id: bus_i2c
+    address: 0x44
+    update_interval: 30s
+    temperature:
+      name: "Room Temperature"
+      id: indoor_temp_sensor
+      internal: true
+      filters:
+        - offset: -1.5   # лёгкая компенсация нагрева от платы и экрана
+      on_value:
+        then:
+          - lambda: |-
+              id(mhi_ac)->set_current_temperature(x);
+    humidity:
+      name: "Room Humidity"
+      id: indoor_humidity_sensor
+      internal: true
+      
+text_sensor:
+  - platform: wifi_info
+    ip_address:
+      id: wifi_ip_addr
+      internal: true
+
+# ---- Подсветка дисплея (GPIO1) ----
+switch:
+  - platform: gpio
+    pin: GPIO1
+    id: display_backlight_switch
+    restore_mode: ALWAYS_ON
+
+# ---- Внутренняя кнопка перезагрузки ----
+button:
+  - platform: restart
+    id: restart_panel_btn
+    internal: true
+
+# ---- Синхронизация времени ----
+time:
+  - platform: sntp
+    id: local_time
+    timezone: "Europe/Moscow"
+    update_interval: 1h
+    servers:
+      - 0.pool.ntp.org
+      - 1.pool.ntp.org
+      - 2.pool.ntp.org
+
+# ---- Сервисная кнопка BOOT (коротко- публикация, долго - выключение экрана)----
+binary_sensor:
+  - platform: gpio
+    pin:
+      number: GPIO0
+      inverted: true
+      mode: INPUT_PULLUP
+      ignore_strapping_warning: true
+    name: "Boot Button"
+    id: boot_button
+    internal: true
+    filters:
+      - delayed_on: 50ms
+      - delayed_off: 50ms
+    on_click:
+      - min_length: 50ms
+        max_length: 1000ms
+        then:
+          - logger.log: "BOOT short click: publishing state"
+          - script.execute: publish_ac_state
+      - min_length: 1500ms
+        max_length: 5000ms
+        then:
+          - logger.log: "BOOT hold: toggling backlight"
+          - switch.toggle: display_backlight_switch
+
+font:
+  - file: "gfonts://Roboto"
+    id: small
+    size: 15
+    bpp: 2
+    glyphs: ' !"#$%&''()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[]^_`abcdefghijklmnopqrstuvwxyz{|}~°АБВГДЕЖЗИЙКЛМНОПРСТУФХЦЧШЩЬЭЮЯабвгдежзийклмнопрстуфхцчшщыьэюя'
+    
+# ============================================================================
+# БЛОК 5: ДИСПЛЕЙ ST7789T3 (CUSTOM init!!!)
+# ============================================================================    
+display:
+  - platform: mipi_spi
+    id: my_display
+    model: CUSTOM  
+    spi_id: bus_spi
+    cs_pin: GPIO45
+    dc_pin: GPIO42
+    data_rate: 20MHz
+    spi_mode: MODE3
+    color_depth: 16
+    invert_colors: true
+    color_order: RGB
+    update_interval: 0.5s
+    # USB Type-C справа, экран горизонтально
+    dimensions:
+      width: 320
+      height: 240
+    transform:
+      swap_xy: true
+      mirror_x: true
+      mirror_y: false
+	# ------Display init for this board--------------
+    init_sequence:
+      - [0x01]             # SWRESET
+      - delay 150ms
+      - [0x11]             # SLPOUT
+      - delay 150ms
+      - [0xB2, 0x0C, 0x0C, 0x00, 0x33, 0x33] # PORCTRL
+      - [0xB7, 0x35]       # GCTRL
+      - [0xBB, 0x1F]       # VCOMS
+      - [0xC0, 0x2C]       # LCMCTRL
+      - [0xC2, 0x01]       # VDVVRF
+      - [0xC3, 0x12]       # VRHS
+      - [0xC4, 0x20]       # VDVS
+      - [0xC6, 0x0F]       # FRCTRL2 (60Hz)
+      - [0xD0, 0xA4, 0xA1] # PWCTRL1
+      - [0xE0, 0xD0, 0x08, 0x11, 0x08, 0x0C, 0x15, 0x39, 0x33, 0x50, 0x36, 0x13, 0x14, 0x29, 0x2D]
+      - [0xE1, 0xD0, 0x08, 0x10, 0x08, 0x06, 0x06, 0x39, 0x44, 0x51, 0x0B, 0x16, 0x14, 0x2F, 0x31]
+      - [0x21]             # INVON
+      - [0x29]             # DISPON
+      - delay 50ms
+      
+# ============================================================================
+# БЛОК 6: ВЫВОД НА ЭКРАН ВСЕХ СОСТОЯНИЙ КОНДИЦИОНЕРА, ЛОКАЛЬНОГО ВРЕМЕНИ,  
+#         IP АДРЕСА, КОДОВ ОТ ПРИЁМНИКА, УЛИЧНОЙ ТЕМПЕРАТУРЫ И ВЛАЖНОСТИ 
+# ============================================================================       
+    lambda: |-
+      auto *ac = id(mhi_ac);
+      const bool known = ac->get_state_known();
+      const bool on = ac->get_power_on();
+
+      it.fill(Color(10, 10, 10));
+      it.rectangle(0, 0, 320, 240, Color(80, 80, 80));
+      it.rectangle(3, 3, 314, 234, Color(0, 180, 0));
+
+      auto time_now = id(local_time).now();
+      if (time_now.is_valid()) {
+        it.strftime(15, 12, id(small), Color(255, 180, 0), time_now.second % 2 == 0 ? "%H:%M" : "%H %M", time_now);
+      } else {
+        it.print(15, 12, id(small), Color(120, 120, 120), "--:--");
+      }
+
+      if (id(my_wifi).is_connected()) {
+        char ip_buf[network::IP_ADDRESS_BUFFER_SIZE] = {0};
+        const auto ips = id(my_wifi).get_ip_addresses();
+        if (ips[0].is_set()) {
+          ips[0].str_to(ip_buf);
+          it.printf(305, 12, id(small), Color(100, 255, 100), TextAlign::TOP_RIGHT, "IP: %s", ip_buf);
+        } else {
+          it.print(305, 12, id(small), Color(255, 50, 50), TextAlign::TOP_RIGHT, "НЕТ СЕТИ");
+        }
+      } else {
+        it.print(305, 12, id(small), Color(255, 50, 50), TextAlign::TOP_RIGHT, "НЕТ СЕТИ");
+      }
+      it.line(10, 34, 310, 34, Color(80, 80, 80));
+
+      char power_buf[8];
+      char mode_buf[12];
+      char temp_buf[24];
+      char fan_buf[12];
+      char vert_buf[16];
+      char hor_buf[16];
+      char force_buf[16];
+      char three_d_buf[8];
+      char timer_buf[16];
+      char hex_buf[40];
+
+      snprintf(power_buf, sizeof(power_buf), "%s", known ? (on ? "ON" : "OFF") : "---");
+
+      if (!known || !on) {
+        snprintf(mode_buf, sizeof(mode_buf), "%s", known ? "OFF" : "---");
+      } else {
+        switch (ac->get_mode_code()) {
+          case mhi_zgs::MHIZGSClimate::kModeCool: snprintf(mode_buf, sizeof(mode_buf), "COOL"); break;
+          case mhi_zgs::MHIZGSClimate::kModeHeat: snprintf(mode_buf, sizeof(mode_buf), "HEAT"); break;
+          case mhi_zgs::MHIZGSClimate::kModeDry:  snprintf(mode_buf, sizeof(mode_buf), "DRY");  break;
+          case mhi_zgs::MHIZGSClimate::kModeFan:  snprintf(mode_buf, sizeof(mode_buf), "FAN");  break;
+          case mhi_zgs::MHIZGSClimate::kModeAuto: snprintf(mode_buf, sizeof(mode_buf), "AUTO"); break;
+          default: snprintf(mode_buf, sizeof(mode_buf), "?"); break;
+        }
+      }
+
+      if (!known || !on) {
+        snprintf(temp_buf, sizeof(temp_buf), "---");
+      } else if (ac->get_mode_code() == mhi_zgs::MHIZGSClimate::kModeAuto) {
+        snprintf(temp_buf, sizeof(temp_buf), "AUTO (%+d)", static_cast<int>(ac->get_auto_offset()));
+      } else if (ac->get_mode_code() == mhi_zgs::MHIZGSClimate::kModeFan) {
+        snprintf(temp_buf, sizeof(temp_buf), "---");
+      } else {
+        snprintf(temp_buf, sizeof(temp_buf), "%u°C", static_cast<unsigned>(lroundf(ac->target_temperature)));
+      }
+
+      if (!known || !on) {
+        snprintf(fan_buf, sizeof(fan_buf), "---");
+      } else {
+        switch (ac->get_fan_code()) {
+          case mhi_zgs::MHIZGSClimate::kFanLow:     snprintf(fan_buf, sizeof(fan_buf), "LOW");   break;
+          case mhi_zgs::MHIZGSClimate::kFanMedium:  snprintf(fan_buf, sizeof(fan_buf), "MED");   break;
+          case mhi_zgs::MHIZGSClimate::kFanHigh:    snprintf(fan_buf, sizeof(fan_buf), "HIGH");  break;
+          case mhi_zgs::MHIZGSClimate::kFanHiPower: snprintf(fan_buf, sizeof(fan_buf), "TURBO"); break;
+          case mhi_zgs::MHIZGSClimate::kFanEconomy: snprintf(fan_buf, sizeof(fan_buf), "ECO");   break;
+          default: snprintf(fan_buf, sizeof(fan_buf), "AUTO"); break;
+        }
+      }
+
+      if (!known || !on) {
+        snprintf(vert_buf, sizeof(vert_buf), "%s", known ? "OFF" : "---");
+        snprintf(hor_buf, sizeof(hor_buf), "%s", known ? "OFF" : "---");
+      } else {
+        snprintf(vert_buf, sizeof(vert_buf), "%s", mhi_zgs::MHIZGSClimate::vert_code_to_str(ac->get_vert_code()));
+        snprintf(hor_buf, sizeof(hor_buf), "%s", mhi_zgs::MHIZGSClimate::hor_code_to_str(ac->get_hor_code()));
+      }
+
+      if (!known) {
+        snprintf(force_buf, sizeof(force_buf), "---");
+      } else if (ac->get_clean()) {
+        snprintf(force_buf, sizeof(force_buf), "%s", on ? "CLEAN" : "CLEAN 2H");
+      } else if (ac->get_allergen()) {
+        snprintf(force_buf, sizeof(force_buf), "ALLERGEN");
+      } else if (on && ac->get_fan_code() == mhi_zgs::MHIZGSClimate::kFanHiPower) {
+        snprintf(force_buf, sizeof(force_buf), "HI-POWER");
+      } else if (on && ac->get_fan_code() == mhi_zgs::MHIZGSClimate::kFanEconomy) {
+        snprintf(force_buf, sizeof(force_buf), "ECONOMY");
+      } else {
+        snprintf(force_buf, sizeof(force_buf), "%s", on ? "NORMAL" : "---");
+      }
+
+      snprintf(three_d_buf, sizeof(three_d_buf), "%s",
+               (known && on && ac->get_hor_code() == mhi_zgs::MHIZGSClimate::kHor3dAuto) ? "ON" : "OFF");
+
+      if (!known) {
+        snprintf(timer_buf, sizeof(timer_buf), "---");
+      } else {
+        snprintf(timer_buf, sizeof(timer_buf), "%s",
+                 mhi_zgs::MHIZGSClimate::timer_mode_to_str(ac->get_timer_mode()));
+      }
+
+      if (ac->get_last_frame_valid()) {
+        const uint8_t *f = ac->get_last_frame();
+        snprintf(hex_buf, sizeof(hex_buf), "%02X%02X %02X%02X %02X%02X %02X",
+                 static_cast<unsigned>(f[4]), static_cast<unsigned>(f[5]),
+                 static_cast<unsigned>(f[6]), static_cast<unsigned>(f[7]),
+                 static_cast<unsigned>(f[8]), static_cast<unsigned>(f[9]),
+                 static_cast<unsigned>(f[10]));
+      } else {
+        snprintf(hex_buf, sizeof(hex_buf), "Waiting for IR...");
+      }
+
+      it.printf(15, 45,  id(small), Color(150, 150, 150), "ПИТАНИЕ:");
+      it.printf(85, 45,  id(small), Color(255, 255, 0),   "%s", power_buf);
+      it.printf(15, 73,  id(small), Color(150, 150, 150), "РЕЖИМ:");
+      it.printf(85, 73,  id(small), Color(255, 255, 0),   "%s", mode_buf);
+      it.printf(15, 101, id(small), Color(150, 150, 150), "ЦЕЛЬ:");
+      it.printf(85, 101, id(small), Color(255, 255, 0),   "%s", temp_buf);
+      it.printf(15, 129, id(small), Color(150, 150, 150), "ПОТОК:");
+      it.printf(85, 129, id(small), Color(255, 255, 0),   "%s", fan_buf);
+
+      it.printf(165, 45,  id(small), Color(150, 150, 150), "ВЕРТ:");
+      it.printf(235, 45,  id(small), Color(0, 240, 255),   "%s", vert_buf);
+      it.printf(165, 73,  id(small), Color(150, 150, 150), "ГОРИЗ:");
+      it.printf(235, 73,  id(small), Color(0, 240, 255),   "%s", hor_buf);
+      it.printf(165, 101, id(small), Color(150, 150, 150), "ОПЦИЯ:");
+      it.printf(235, 101, id(small), Color(0, 240, 255),   "%s", force_buf);
+      it.printf(165, 129, id(small), Color(150, 150, 150), "3D:");
+      it.printf(235, 129, id(small), Color(0, 240, 255),   "%s", three_d_buf);
+      it.line(10, 158, 310, 158, Color(80, 80, 80));
+
+      it.printf(15, 164, id(small), Color(46, 204, 113), "(B4..B10): %s", hex_buf);
+      it.printf(15, 184, id(small), Color(241, 196, 15), "ТАЙМЕР/СОН: %s", timer_buf);
+      it.line(10, 204, 310, 204, Color(80, 80, 80));
+
+      char out_buf[32];
+      char in_buf[32];
+
+      const float out_t = id(outdoor_temp_sub).state;
+      const float out_h = id(outdoor_humidity_sub).state;
+      if (std::isfinite(out_t) && std::isfinite(out_h)) {
+        snprintf(out_buf, sizeof(out_buf), "УЛИЦА(%+.1f°C/%.0f%%)", out_t, out_h);
+      } else if (std::isfinite(out_t)) {
+        snprintf(out_buf, sizeof(out_buf), "УЛИЦА(%+.1f°C/--%%)", out_t);
+      } else {
+        snprintf(out_buf, sizeof(out_buf), "УЛИЦА(--.-°C/--%%)");
+      }
+
+      const float in_t = id(indoor_temp_sensor).state;
+      const float in_h = id(indoor_humidity_sensor).state;
+      if (std::isfinite(in_t) && std::isfinite(in_h)) {
+        snprintf(in_buf, sizeof(in_buf), "ДОМ(%+.1f°C/%.0f%%)", in_t, in_h);
+      } else if (std::isfinite(in_t)) {
+        snprintf(in_buf, sizeof(in_buf), "ДОМ(%+.1f°C/--%%)", in_t);
+      } else {
+        snprintf(in_buf, sizeof(in_buf), "ДОМ(--.-°C/--%%)");
+      }
+
+      it.printf(12,  210, id(small), Color(255, 135, 0), "%s", out_buf);
+      it.printf(308, 210, id(small), Color(0, 220, 130), TextAlign::TOP_RIGHT, "%s", in_buf);
+
+
+# ============================================================================
+# БЛОК 7: ТАЙМЕРЫ (телеметрия + периодическая перепубликация состояния)
+# ============================================================================
+interval:
+  - interval: 60s
+    then:
+      - mqtt.publish_json:
+          topic: home/devices/climate/ac01/telemetry
+          retain: false
+          payload: |-
+            const float rssi = id(wifi_rssi).state;
+            root["rssi"] = (std::isfinite(rssi) && rssi >= -120.0f && rssi <= 0.0f)
+                               ? static_cast<int>(rssi) : 0;
+            root["ip"] = id(wifi_ip_addr).state;
+            root["uptime"] = std::isfinite(id(device_uptime).state)
+                                 ? static_cast<uint32_t>(id(device_uptime).state) : 0;
+      - script.execute: publish_ac_state
