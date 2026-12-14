@@ -158,7 +158,9 @@ climate:
 | Горизонталь = SWING или 3D AUTO | `swing_mode: HORIZONTAL` (или `BOTH`) |
 | Фиксированные положения жалюзи  | только через расширенный API          |
 
-Компонент запоминает **последнюю обычную скорость вентилятора**, поэтому `preset: NONE` корректно возвращает её, а не оставляет кондиционер в Hi-Power.
+Компонент запоминает **последнюю обычную скорость вентилятора**, поэтому `preset: NONE` корректно возвращает её, а не оставляет кондиционер в Hi-Power. 
+Аналогично запоминаются **последние фиксированные положения вертикальных и горизонтальных жалюзи** — выключение `swing_mode` возвращает их прежний угол, а не сбрасывает в `OFF`.
+
 
 ---
 
@@ -221,7 +223,7 @@ climate:
 Значения 6 и 7 пультом не порождает. 
 Комбинации SLEEP+OFF и ON+OFF+SLEEP недопустимы. Приём сохраняет сырое значение (для 6/7 timer_mode_to_str() вернёт "UNKNOWN"), передача разрешает только 0…5.
 
-**Правила пульта: **
+**Правила пульта:**
 
 ON сбрасывает SLEEP и сохраняет OFF; 
 OFF сбрасывает SLEEP и сохраняет ON; 
@@ -330,7 +332,7 @@ static const char *vert_code_to_str(uint8_t);   // "OFF","SWING","HORIZ","75","5
 static const char *hor_code_to_str(uint8_t);    // "OFF","SWING","BOTH_LEFT",...,"3D_AUTO"
 
 static bool mode_from_string(const char *, uint8_t &);
-static bool fan_from_string (const char *, uint8_t &);   // принимает также "med","hi"
+static bool fan_from_string (const char *, uint8_t &);   // принимает также "med", "hi", "turbo", "eco"
 static bool vert_from_string(const char *, uint8_t &);
 static bool hor_from_string (const char *, uint8_t &);
 static bool timer_mode_from_string(const char *, uint8_t &);
@@ -435,20 +437,14 @@ sensor:
               ac->set_current_temperature(x);
 ```
 
-### 6. MQTT-мост (прикладной уровень, вне компонента)
+### 6. MQTT-мост (опциональный модуль `mhi_zgs_json.h`)
 
-Компонент не знает про MQTT — мост строится в YAML.
+Ядро компонента (`MHIZGSClimate`) не зависит от MQTT и JSON. Однако если в проекте подключён `mqtt` или `json`, 
+в состав компонента входит готовый модуль `mhi_zgs_json.h`, избавляющий от ручного разбора полей в YAML.
 
-**Публикация состояния по `on_state`:**
+**Публикация состояния и приём команд:**
 
 ```yaml
-mqtt:
-  id: mqtt_client
-  broker: !secret mqtt_broker_ip
-  username: !secret mqtt_user
-  password: !secret mqtt_password
-  idf_send_async: true        # ESP32: публикация не блокирует loop
-
 script:
   - id: publish_ac_state
     mode: restart
@@ -457,81 +453,23 @@ script:
           topic: home/devices/climate/ac01/state
           retain: true
           payload: |-
-            auto *ac = id(mhi_ac);
-            const bool on = ac->get_power_on();
-            const uint8_t f = ac->get_fan_code();
-            root["known"]       = ac->get_state_known();
-            root["power"]       = on ? "ON" : "OFF";
-            root["mode"]        = on ? mhi_zgs::MHIZGSClimate::mode_code_to_str(ac->get_mode_code()) : "off";
-            root["target_temp"] = static_cast<int>(lroundf(ac->target_temperature));
-            if (std::isfinite(ac->current_temperature)) {
-              root["current_temp"] = roundf(ac->current_temperature * 10.0f) / 10.0f;
-            } else {
-              root["current_temp"] = nullptr;
-            }
-            root["fan"]     = mhi_zgs::MHIZGSClimate::fan_code_to_str(f);
-            root["swing_v"] = mhi_zgs::MHIZGSClimate::vert_code_to_str(ac->get_vert_code());
-            root["swing_h"] = mhi_zgs::MHIZGSClimate::hor_code_to_str(ac->get_hor_code());
-            root["turbo"]   = (on && f == mhi_zgs::MHIZGSClimate::kFanHiPower) ? "ON" : "OFF";
-            root["eco"]     = (on && f == mhi_zgs::MHIZGSClimate::kFanEconomy) ? "ON" : "OFF";
-            root["clean"]   = ac->get_clean() ? "ON" : "OFF";
-            root["allergen"]= ac->get_allergen() ? "ON" : "OFF";
-			root["timer"]   = mhi_zgs::MHIZGSClimate::timer_mode_to_str(ac->get_timer_mode());
-```
+            #include "esphome/components/mhi_zgs/mhi_zgs_json.h"
+            mhi_zgs::fill_json_state(id(mhi_ac), root);
 
-**Приём команд:**
-
-```yaml
 mqtt:
-  # ...
+  id: mqtt_client
+  broker: !secret mqtt_broker_ip
+  username: !secret mqtt_user
+  password: !secret mqtt_password
+  idf_send_async: true
   on_json_message:
     topic: home/devices/climate/ac01/set
     then:
       - lambda: |-
-          auto *ac = id(mhi_ac);
-          auto cmd = ac->get_command();
-
-          if (x["power"].is<const char *>())
-            cmd.power_on = strcmp(x["power"].as<const char *>(), "ON") == 0;
-
-          if (x["mode"].is<const char *>()) {
-            const char *m = x["mode"].as<const char *>();
-            if (strcmp(m, "off") == 0) {
-              cmd.power_on = false;
-            } else {
-              uint8_t code = 0;
-              if (!mhi_zgs::MHIZGSClimate::mode_from_string(m, code)) return;
-              cmd.power_on  = true;
-              cmd.mode_code = code;
-            }
-          }
-
-          if (x["target_temp"].is<float>() || x["target_temp"].is<int>()) {
-            const float v = x["target_temp"].as<float>();
-            if (!std::isfinite(v)) return;
-            cmd.temperature_c = static_cast<uint8_t>(lroundf(v));   // клампится в send_command
-          }
-
-          if (x["fan"].is<const char *>()) {
-            uint8_t code = 0;
-            if (!mhi_zgs::MHIZGSClimate::fan_from_string(x["fan"].as<const char *>(), code)) return;
-            cmd.fan_code = code;
-          }
-
-          ac->send_command(cmd);
+          #include "esphome/components/mhi_zgs/mhi_zgs_json.h"
+          mhi_zgs::apply_json_command(id(mhi_ac), x);
 ```
 
-> **Важно при вызове `publish()` из лямбды.** 
-У `MQTTClientComponent::publish` две перегрузки, и вызов с 4 аргументами и литералом `0` неоднозначен. 
-Используйте `const char*`-версию с явной длиной — заодно без аллокаций `std::string`:
-
-> ```cpp
-> char buf[64];
-> std::snprintf(buf, sizeof(buf), "{\"fan\":\"%s\"}", "low");
-> id(mqtt_client).publish("home/devices/climate/ac01/set", buf, strlen(buf), 0, false);
-> ```
-
----
 
 ## Особенности и ограничения
 
@@ -581,13 +519,15 @@ remote_receiver:
 
 ## Файлы
 
-| Файл           | Назначение                                       |
-|----------------|--------------------------------------------------|
-| `__init__.py`  | Пространство имён `mhi_zgs`                      |
-| `climate.py`   | Схема конфигурации и кодогенерация               |
-| `automation.h` | Триггер `RemoteStateTrigger` (`on_remote_state`) |
-| `mhi_zgs.h`    | Класс, константы протокола, публичный API        |
-| `mhi_zgs.cpp`  | Кодирование, декодирование, валидация, состояние |
+| Файл               | Назначение                                                                 |
+|--------------------|----------------------------------------------------------------------------|
+| `__init__.py`      | Пространство имён `mhi_zgs`                                                |
+| `climate.py`       | Схема конфигурации и кодогенерация                                         |
+| `automation.h`     | Триггер `RemoteStateTrigger` (`on_remote_state`)                           |
+| `mhi_zgs.h`        | Класс, константы протокола, публичный API                                  |
+| `mhi_zgs.cpp`      | Кодирование, декодирование, валидация, состояние                           |
+| `mhi_zgs_json.h`   | Опциональный C++ хелпер для JSON/MQTT моста (активируется при `USE_JSON`)  |
+| `mhi_zgs_json.cpp` | Реализация парсинга JSON-команд и сериализации состояния                   |
 
 ## Лицензия
 
