@@ -69,9 +69,6 @@ class MHIZGSClimate final : public climate::Climate,
   static constexpr uint8_t kVertHighMask = 0x18U;
 
   // Байт 8 (fan_reg), биты 0..2 — ПЕРЕЧИСЛЕНИЕ режима таймера/сна, не набор флагов.
-  // Подтверждено на SRK20ZG-S / SRC20ZG-S, пульт RKX502A001C.
-  // Запрещённые комбинации {SLEEP,OFF} и {ON,OFF,SLEEP} в enum невыразимы.
-  // Длительность таймера в кадр не входит — отсчёт ведёт пульт.
   static constexpr uint8_t kTimerModeMask = 0x07U;
   static constexpr uint8_t kTimerNone = 0x00U;     // нет таймера
   static constexpr uint8_t kTimerSleep = 0x01U;    // SLEEP
@@ -79,8 +76,6 @@ class MHIZGSClimate final : public climate::Climate,
   static constexpr uint8_t kTimerOnSleep = 0x03U;  // ON + SLEEP
   static constexpr uint8_t kTimerOnOff = 0x04U;    // ON + OFF
   static constexpr uint8_t kTimerOff = 0x05U;      // OFF
-  // 6 и 7 пультом не порождаются: на приёме сохраняются как есть
-  // (timer_mode_to_str вернёт "UNKNOWN"), на передаче отклоняются.
 
   static constexpr uint8_t kMinTemperatureC = 18U;
   static constexpr uint8_t kMaxTemperatureC = 30U;
@@ -130,14 +125,14 @@ class MHIZGSClimate final : public climate::Climate,
   void dump_config() override;
   float get_setup_priority() const override { return setup_priority::DATA; }
 
-  // ---- RemoteReceiverListener (вызывается в контексте loop, не ISR) ----
+  // ---- RemoteReceiverListener ----
   bool on_receive(remote_base::RemoteReceiveData data) override;
 
   // ---- climate ----
   climate::ClimateTraits traits() override;
   void control(const climate::ClimateCall &call) override;
 
-  // ---- Публичный API для внешней (board) логики ----
+  // ---- Публичный API ----
   Command get_command() const;
   bool send_command(const Command &cmd);
   bool set_current_temperature(float celsius);
@@ -146,6 +141,7 @@ class MHIZGSClimate final : public climate::Climate,
   bool get_state_known() const { return this->state_known_; }
   uint8_t get_mode_code() const { return this->mode_code_; }
   uint8_t get_fan_code() const { return this->fan_code_; }
+  uint8_t get_last_normal_fan_code() const { return this->last_normal_fan_code_; }
   uint8_t get_vert_code() const { return this->vert_code_; }
   uint8_t get_hor_code() const { return this->hor_code_; }
   int8_t get_auto_offset() const { return this->auto_offset_; }
@@ -198,7 +194,9 @@ class MHIZGSClimate final : public climate::Climate,
   uint8_t fan_code_{kFanAuto};
   uint8_t last_normal_fan_code_{kFanAuto};
   uint8_t vert_code_{kVertSwing};
+  uint8_t last_fixed_vert_code_{kVertOff};
   uint8_t hor_code_{kHorSwing};
+  uint8_t last_fixed_hor_code_{kHorOff};
   int8_t auto_offset_{0};
   bool clean_{false};
   bool allergen_{false};
