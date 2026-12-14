@@ -77,30 +77,20 @@ uint8_t MHIZGSClimate::clamp_temp_(uint8_t t) {
 
 uint8_t MHIZGSClimate::climate_mode_to_code_(climate::ClimateMode mode) {
   switch (mode) {
-    case climate::CLIMATE_MODE_COOL:
-      return kModeCool;
-    case climate::CLIMATE_MODE_HEAT:
-      return kModeHeat;
-    case climate::CLIMATE_MODE_DRY:
-      return kModeDry;
-    case climate::CLIMATE_MODE_FAN_ONLY:
-      return kModeFan;
-    case climate::CLIMATE_MODE_AUTO:
-      return kModeAuto;
-    default:
-      return kModeCool;
+    case climate::CLIMATE_MODE_COOL: return kModeCool;
+    case climate::CLIMATE_MODE_HEAT: return kModeHeat;
+    case climate::CLIMATE_MODE_DRY: return kModeDry;
+    case climate::CLIMATE_MODE_FAN_ONLY: return kModeFan;
+    case climate::CLIMATE_MODE_AUTO: return kModeAuto;
+    default: return kModeCool;
   }
 }
 uint8_t MHIZGSClimate::climate_fan_to_code_(climate::ClimateFanMode fan) {
   switch (fan) {
-    case climate::CLIMATE_FAN_LOW:
-      return kFanLow;
-    case climate::CLIMATE_FAN_MEDIUM:
-      return kFanMedium;
-    case climate::CLIMATE_FAN_HIGH:
-      return kFanHigh;
-    default:
-      return kFanAuto;
+    case climate::CLIMATE_FAN_LOW: return kFanLow;
+    case climate::CLIMATE_FAN_MEDIUM: return kFanMedium;
+    case climate::CLIMATE_FAN_HIGH: return kFanHigh;
+    default: return kFanAuto;
   }
 }
 
@@ -108,224 +98,107 @@ uint8_t MHIZGSClimate::climate_fan_to_code_(climate::ClimateFanMode fan) {
 
 const char *MHIZGSClimate::mode_code_to_str(uint8_t code) {
   switch (code) {
-    case kModeCool:
-      return "cool";
-    case kModeHeat:
-      return "heat";
-    case kModeDry:
-      return "dry";
-    case kModeFan:
-      return "fan_only";
-    case kModeAuto:
-      return "auto";
-    default:
-      return "off";
+    case kModeCool: return "cool";
+    case kModeHeat: return "heat";
+    case kModeDry: return "dry";
+    case kModeFan: return "fan_only";
+    case kModeAuto: return "auto";
+    default: return "off";
   }
 }
 const char *MHIZGSClimate::fan_code_to_str(uint8_t code) {
   switch (code) {
-    case kFanLow:
-      return "low";
-    case kFanMedium:
-      return "medium";
-    case kFanHigh:
-      return "high";
-    case kFanHiPower:
-      return "turbo";
-    case kFanEconomy:
-      return "eco";
-    default:
-      return "auto";
+    case kFanLow: return "low";
+    case kFanMedium: return "medium";
+    case kFanHigh: return "high";
+    case kFanHiPower: return "turbo";
+    case kFanEconomy: return "eco";
+    default: return "auto";
   }
 }
 const char *MHIZGSClimate::vert_code_to_str(uint8_t code) {
   switch (code) {
-    case kVertOff:
-      return "OFF";
-    case kVertPos1:
-      return "HORIZ";
-    case kVertPos2:
-      return "75";
-    case kVertPos3:
-      return "50";
-    case kVertPos4:
-      return "25";
-    case kVertPos5:
-      return "VERT";
-    default:
-      return "SWING";
+    case kVertOff: return "OFF";
+    case kVertPos1: return "HORIZ";
+    case kVertPos2: return "75";
+    case kVertPos3: return "50";
+    case kVertPos4: return "25";
+    case kVertPos5: return "VERT";
+    default: return "SWING";
   }
 }
 const char *MHIZGSClimate::hor_code_to_str(uint8_t code) {
   switch (code) {
-    case kHorOff:
-      return "OFF";
-    case kHorBothLeft:
-      return "BOTH_LEFT";
-    case kHorLeftCenter:
-      return "LEFT_CENTER";
-    case kHorBothCenter:
-      return "BOTH_CENTER";
-    case kHorCenterRight:
-      return "CENTER_RIGHT";
-    case kHorBothRight:
-      return "BOTH_RIGHT";
-    case kHorOutwards:
-      return "OUTWARDS";
-    case kHorInwards:
-      return "INWARDS";
-    case kHor3dAuto:
-      return "3D_AUTO";
-    default:
-      return "SWING";
+    case kHorOff: return "OFF";
+    case kHorBothLeft: return "BOTH_LEFT";
+    case kHorLeftCenter: return "LEFT_CENTER";
+    case kHorBothCenter: return "BOTH_CENTER";
+    case kHorCenterRight: return "CENTER_RIGHT";
+    case kHorBothRight: return "BOTH_RIGHT";
+    case kHorOutwards: return "OUTWARDS";
+    case kHorInwards: return "INWARDS";
+    case kHor3dAuto: return "3D_AUTO";
+    default: return "SWING";
   }
 }
 const char *MHIZGSClimate::timer_mode_to_str(uint8_t mode) {
   switch (mode) {
-    case kTimerNone:
-      return "NONE";
-    case kTimerSleep:
-      return "SLEEP";
-    case kTimerOn:
-      return "ON";
-    case kTimerOnSleep:
-      return "ON_SLEEP";
-    case kTimerOnOff:
-      return "ON_OFF";
-    case kTimerOff:
-      return "OFF";
-    default:
-      return "UNKNOWN";
+    case kTimerNone: return "NONE";
+    case kTimerSleep: return "SLEEP";
+    case kTimerOn: return "ON";
+    case kTimerOnSleep: return "ON_SLEEP";
+    case kTimerOnOff: return "ON_OFF";
+    case kTimerOff: return "OFF";
+    default: return "UNKNOWN";
   }
 }
 
 bool MHIZGSClimate::mode_from_string(const char *s, uint8_t &code) {
-  if (s == nullptr)
-    return false;
-  if (strcmp(s, "cool") == 0) {
-    code = kModeCool;
-    return true;
-  }
-  if (strcmp(s, "heat") == 0) {
-    code = kModeHeat;
-    return true;
-  }
-  if (strcmp(s, "dry") == 0) {
-    code = kModeDry;
-    return true;
-  }
-  if (strcmp(s, "fan_only") == 0) {
-    code = kModeFan;
-    return true;
-  }
-  if (strcmp(s, "auto") == 0) {
-    code = kModeAuto;
-    return true;
-  }
+  if (s == nullptr) return false;
+  if (strcmp(s, "cool") == 0) { code = kModeCool; return true; }
+  if (strcmp(s, "heat") == 0) { code = kModeHeat; return true; }
+  if (strcmp(s, "dry") == 0) { code = kModeDry; return true; }
+  if (strcmp(s, "fan_only") == 0) { code = kModeFan; return true; }
+  if (strcmp(s, "auto") == 0) { code = kModeAuto; return true; }
   return false;
 }
 bool MHIZGSClimate::fan_from_string(const char *s, uint8_t &code) {
-  if (s == nullptr)
-    return false;
-  if (strcmp(s, "auto") == 0) {
-    code = kFanAuto;
-    return true;
-  }
-  if (strcmp(s, "low") == 0) {
-    code = kFanLow;
-    return true;
-  }
-  if (strcmp(s, "medium") == 0 || strcmp(s, "med") == 0) {
-    code = kFanMedium;
-    return true;
-  }
-  if (strcmp(s, "high") == 0 || strcmp(s, "hi") == 0) {
-    code = kFanHigh;
-    return true;
-  }
+  if (s == nullptr) return false;
+  if (strcmp(s, "auto") == 0) { code = kFanAuto; return true; }
+  if (strcmp(s, "low") == 0) { code = kFanLow; return true; }
+  if (strcmp(s, "medium") == 0 || strcmp(s, "med") == 0) { code = kFanMedium; return true; }
+  if (strcmp(s, "high") == 0 || strcmp(s, "hi") == 0) { code = kFanHigh; return true; }
+  if (strcmp(s, "turbo") == 0) { code = kFanHiPower; return true; }
+  if (strcmp(s, "eco") == 0) { code = kFanEconomy; return true; }
   return false;
 }
 bool MHIZGSClimate::vert_from_string(const char *s, uint8_t &code) {
-  if (s == nullptr)
-    return false;
-  if (strcmp(s, "OFF") == 0) {
-    code = kVertOff;
-    return true;
-  }
-  if (strcmp(s, "SWING") == 0) {
-    code = kVertSwing;
-    return true;
-  }
-  if (strcmp(s, "HORIZ") == 0) {
-    code = kVertPos1;
-    return true;
-  }
-  if (strcmp(s, "75") == 0) {
-    code = kVertPos2;
-    return true;
-  }
-  if (strcmp(s, "50") == 0) {
-    code = kVertPos3;
-    return true;
-  }
-  if (strcmp(s, "25") == 0) {
-    code = kVertPos4;
-    return true;
-  }
-  if (strcmp(s, "VERT") == 0) {
-    code = kVertPos5;
-    return true;
-  }
+  if (s == nullptr) return false;
+  if (strcmp(s, "OFF") == 0) { code = kVertOff; return true; }
+  if (strcmp(s, "SWING") == 0) { code = kVertSwing; return true; }
+  if (strcmp(s, "HORIZ") == 0) { code = kVertPos1; return true; }
+  if (strcmp(s, "75") == 0) { code = kVertPos2; return true; }
+  if (strcmp(s, "50") == 0) { code = kVertPos3; return true; }
+  if (strcmp(s, "25") == 0) { code = kVertPos4; return true; }
+  if (strcmp(s, "VERT") == 0) { code = kVertPos5; return true; }
   return false;
 }
 bool MHIZGSClimate::hor_from_string(const char *s, uint8_t &code) {
-  if (s == nullptr)
-    return false;
-  if (strcmp(s, "OFF") == 0) {
-    code = kHorOff;
-    return true;
-  }
-  if (strcmp(s, "SWING") == 0) {
-    code = kHorSwing;
-    return true;
-  }
-  if (strcmp(s, "BOTH_LEFT") == 0) {
-    code = kHorBothLeft;
-    return true;
-  }
-  if (strcmp(s, "LEFT_CENTER") == 0) {
-    code = kHorLeftCenter;
-    return true;
-  }
-  if (strcmp(s, "BOTH_CENTER") == 0) {
-    code = kHorBothCenter;
-    return true;
-  }
-  if (strcmp(s, "CENTER_RIGHT") == 0) {
-    code = kHorCenterRight;
-    return true;
-  }
-  if (strcmp(s, "BOTH_RIGHT") == 0) {
-    code = kHorBothRight;
-    return true;
-  }
-  if (strcmp(s, "OUTWARDS") == 0) {
-    code = kHorOutwards;
-    return true;
-  }
-  if (strcmp(s, "INWARDS") == 0) {
-    code = kHorInwards;
-    return true;
-  }
-  if (strcmp(s, "3D_AUTO") == 0) {
-    code = kHor3dAuto;
-    return true;
-  }
+  if (s == nullptr) return false;
+  if (strcmp(s, "OFF") == 0) { code = kHorOff; return true; }
+  if (strcmp(s, "SWING") == 0) { code = kHorSwing; return true; }
+  if (strcmp(s, "BOTH_LEFT") == 0) { code = kHorBothLeft; return true; }
+  if (strcmp(s, "LEFT_CENTER") == 0) { code = kHorLeftCenter; return true; }
+  if (strcmp(s, "BOTH_CENTER") == 0) { code = kHorBothCenter; return true; }
+  if (strcmp(s, "CENTER_RIGHT") == 0) { code = kHorCenterRight; return true; }
+  if (strcmp(s, "BOTH_RIGHT") == 0) { code = kHorBothRight; return true; }
+  if (strcmp(s, "OUTWARDS") == 0) { code = kHorOutwards; return true; }
+  if (strcmp(s, "INWARDS") == 0) { code = kHorInwards; return true; }
+  if (strcmp(s, "3D_AUTO") == 0) { code = kHor3dAuto; return true; }
   return false;
 }
 bool MHIZGSClimate::timer_mode_from_string(const char *s, uint8_t &mode) {
-  if (s == nullptr)
-    return false;
+  if (s == nullptr) return false;
   for (uint8_t i = 0; i <= kTimerOff; ++i) {
     if (strcmp(s, timer_mode_to_str(i)) == 0) {
       mode = i;
@@ -334,7 +207,6 @@ bool MHIZGSClimate::timer_mode_from_string(const char *s, uint8_t &mode) {
   }
   return false;
 }
-
 // ---------------- Приём ИК ----------------
 
 bool MHIZGSClimate::on_receive(remote_base::RemoteReceiveData data) {
@@ -412,11 +284,9 @@ bool MHIZGSClimate::decode_fields_(const uint8_t *bytes, Command &out) {
   out.power_on = (b9 & kPowerOffMask) == 0U;
   out.clean = (air & kCleanMask) != 0U;
   out.allergen = (air & kAirAllergenMask) != 0U;
-  // Перечисление таймера/сна читаем независимо от состояния питания.
   out.timer_mode = static_cast<uint8_t>(fan_reg & kTimerModeMask);
 
   if (!out.power_on) {
-    // OFF-кадр не несёт рабочего состояния — сохраняем текущие настройки.
     out.mode_code = this->mode_code_;
     out.fan_code = this->fan_code_;
     out.vert_code = this->vert_code_;
@@ -436,6 +306,10 @@ bool MHIZGSClimate::decode_fields_(const uint8_t *bytes, Command &out) {
     return false;
   }
 
+  // В протоколе MHI ZG-S старший ниббл байта 9 хранит инвертированное значение температуры/сдвига:
+  // в комплементарном байте 10 этот же ниббл равен (~nibble & 0x0F) = 15 - nibble.
+  // Для температуры: ~nibble = temp - 17  =>  temp = 17 + (15 - nibble) = 32 - nibble.
+  // Для AUTO offset: ~nibble = offset + 7 =>  offset = (15 - nibble) - 7 = 8 - nibble.
   const uint8_t nibble = static_cast<uint8_t>(b9 >> 4U);
   if (out.mode_code == kModeAuto) {
     const int offset = 8 - static_cast<int>(nibble);
@@ -489,7 +363,6 @@ void MHIZGSClimate::encode_frame_(const Command &cmd, uint8_t *out) {
   if (cmd.clean)
     air_reg |= kCleanMask;
 
-  // Таймер/сон — независимо от питания: ON-таймер взводится и на выключенном блоке.
   fan_reg |= static_cast<uint8_t>(cmd.timer_mode & kTimerModeMask);
 
   out[9] = b9;
@@ -558,13 +431,11 @@ bool MHIZGSClimate::send_command(const Command &cmd) {
       return false;
     }
   }
-  // На передаче разрешены только подтверждённые коды перечисления.
   if (c.timer_mode > kTimerOff) {
     ESP_LOGW(TAG, "send_command: unknown timer mode %u, TX cancelled", static_cast<unsigned>(c.timer_mode));
     return false;
   }
 
-  // HIGH POWER запрещён в DRY, при работе таймера и в 3D AUTO.
   if (c.power_on && c.fan_code == kFanHiPower) {
     if (c.mode_code == kModeDry) {
       ESP_LOGW(TAG, "send_command: HI POWER not allowed in DRY, TX cancelled");
@@ -587,7 +458,6 @@ bool MHIZGSClimate::send_command(const Command &cmd) {
 
   std::memcpy(this->last_frame_, frame, kFrameSize);
   this->last_frame_valid_ = true;
-  // Подавление приёма собственного ИК-эха тем же окном дедупликации.
   std::memcpy(this->prev_rx_frame_, frame, kFrameSize);
   this->prev_rx_ms_ = millis();
   this->prev_rx_valid_ = true;
@@ -609,6 +479,10 @@ void MHIZGSClimate::apply_state_(const Command &cmd, bool from_remote) {
     this->auto_offset_ = cmd.auto_offset;
     if (is_normal_fan_(cmd.fan_code))
       this->last_normal_fan_code_ = cmd.fan_code;
+    if (cmd.vert_code != kVertSwing)
+      this->last_fixed_vert_code_ = cmd.vert_code;
+    if (cmd.hor_code != kHorSwing && cmd.hor_code != kHor3dAuto)
+      this->last_fixed_hor_code_ = cmd.hor_code;
   }
   this->state_known_ = true;
   this->sync_climate_fields_(cmd);
@@ -738,16 +612,16 @@ void MHIZGSClimate::control(const climate::ClimateCall &call) {
       case climate::CLIMATE_SWING_VERTICAL:
         c.vert_code = kVertSwing;
         if (c.hor_code == kHorSwing || c.hor_code == kHor3dAuto)
-          c.hor_code = kHorOff;
+          c.hor_code = this->last_fixed_hor_code_;
         break;
       case climate::CLIMATE_SWING_HORIZONTAL:
         c.hor_code = kHorSwing;
         if (c.vert_code == kVertSwing)
-          c.vert_code = kVertOff;
+          c.vert_code = this->last_fixed_vert_code_;
         break;
       default:
-        c.vert_code = kVertOff;
-        c.hor_code = kHorOff;
+        c.vert_code = this->last_fixed_vert_code_;
+        c.hor_code = this->last_fixed_hor_code_;
         break;
     }
   }
