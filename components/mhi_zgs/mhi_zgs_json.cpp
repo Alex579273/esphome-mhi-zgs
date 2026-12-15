@@ -1,6 +1,8 @@
-#include "mhi_zgs_json.h"
+#include "esphome/core/defines.h"
 
 #ifdef USE_JSON
+#include "mhi_zgs_json.h"
+
 #include <cmath>
 #include <cstring>
 
