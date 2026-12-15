@@ -62,8 +62,9 @@ bool apply_json_command(MHIZGSClimate *ac, JsonObjectConst root) {
     }
   }
 
-  // Целевая температура (clamp в рабочий диапазон драйвера)
-  if (root["target_temp"].is<float>() || root["target_temp"].is<int>()) {
+  // Целевая температура (игнорируется в режиме AUTO, где работает auto_offset)
+  if (cmd.mode_code != MHIZGSClimate::kModeAuto &&
+      (root["target_temp"].is<float>() || root["target_temp"].is<int>())) {
     const float v = root["target_temp"].as<float>();
     if (!std::isfinite(v)) {
       ESP_LOGW(TAG_JSON, "target_temp is not finite");
@@ -120,7 +121,6 @@ bool apply_json_command(MHIZGSClimate *ac, JsonObjectConst root) {
       cmd.fan_code = ac->get_last_normal_fan_code();
     }
   }
-
   // Жалюзи (вертикальные и горизонтальные)
   if (root["swing_v"].is<const char *>()) {
     uint8_t code = 0;
@@ -148,11 +148,16 @@ bool apply_json_command(MHIZGSClimate *ac, JsonObjectConst root) {
     cmd.allergen = bool_tmp;
   }
 
-  // Таймер/сон
+  // Таймер/сон: со шлюза разрешены только NONE и SLEEP (длительность ON/OFF живёт в пульте).
   if (root["timer"].is<const char *>()) {
     uint8_t tm = 0;
     if (!MHIZGSClimate::timer_mode_from_string(root["timer"].as<const char *>(), tm)) {
       ESP_LOGW(TAG_JSON, "Unknown timer mode: %s", root["timer"].as<const char *>());
+      return false;
+    }
+    if (tm != MHIZGSClimate::kTimerNone && tm != MHIZGSClimate::kTimerSleep) {
+      ESP_LOGW(TAG_JSON, "Timer mode '%s' cannot be armed from gateway (duration lives in IR remote)",
+               root["timer"].as<const char *>());
       return false;
     }
     cmd.timer_mode = tm;

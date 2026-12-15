@@ -14,12 +14,11 @@ namespace esphome {
 namespace mhi_zgs {
 
 /// Универсальный ИК-драйвер Mitsubishi Heavy ZG-S (88-битный кадр, 11 байт).
-/// Не зависит от MQTT, JSON, globals, дисплея или конкретных топиков.
 class MHIZGSClimate final : public climate::Climate,
                             public Component,
                             public remote_base::RemoteReceiverListener {
  public:
-  // ---- Протокол (публичные константы доступны из board-лямбд) ----
+  // ---- Протокол ----
   static constexpr size_t kFrameSize = 11;
   static constexpr uint8_t kPrefix0 = 0x52U;
   static constexpr uint8_t kPrefix1 = 0xAEU;
@@ -68,14 +67,14 @@ class MHIZGSClimate final : public climate::Climate,
   static constexpr uint8_t kFanFieldMask = 0xE0U;
   static constexpr uint8_t kVertHighMask = 0x18U;
 
-  // Байт 8 (fan_reg), биты 0..2 — ПЕРЕЧИСЛЕНИЕ режима таймера/сна, не набор флагов.
+  // Байт 8 (fan_reg), биты 0..2 — перечисление режима таймера/сна.
   static constexpr uint8_t kTimerModeMask = 0x07U;
-  static constexpr uint8_t kTimerNone = 0x00U;     // нет таймера
-  static constexpr uint8_t kTimerSleep = 0x01U;    // SLEEP
-  static constexpr uint8_t kTimerOn = 0x02U;       // ON
-  static constexpr uint8_t kTimerOnSleep = 0x03U;  // ON + SLEEP
-  static constexpr uint8_t kTimerOnOff = 0x04U;    // ON + OFF
-  static constexpr uint8_t kTimerOff = 0x05U;      // OFF
+  static constexpr uint8_t kTimerNone = 0x00U;
+  static constexpr uint8_t kTimerSleep = 0x01U;
+  static constexpr uint8_t kTimerOn = 0x02U;
+  static constexpr uint8_t kTimerOnSleep = 0x03U;
+  static constexpr uint8_t kTimerOnOff = 0x04U;
+  static constexpr uint8_t kTimerOff = 0x05U;
 
   static constexpr uint8_t kMinTemperatureC = 18U;
   static constexpr uint8_t kMaxTemperatureC = 30U;
@@ -102,7 +101,6 @@ class MHIZGSClimate final : public climate::Climate,
   static constexpr size_t kRawItemsPerFrame = kRawPairsPerFrame * 2U;
   static constexpr uint32_t kDuplicateWindowMs = 400U;
 
-  /// Атомарная команда состояния. Передаётся/принимается целиком, без промежуточных кадров.
   struct Command {
     bool power_on;
     uint8_t mode_code;
@@ -116,19 +114,15 @@ class MHIZGSClimate final : public climate::Climate,
     uint8_t timer_mode;
   };
 
-  // ---- Регистрация внешних связей (только remote_base) ----
   void set_transmitter(remote_base::RemoteTransmitterBase *tx) { this->transmitter_ = tx; }
   void set_receiver(remote_base::RemoteReceiverBase *rx) { this->receiver_ = rx; }
 
-  // ---- Component ----
   void setup() override;
   void dump_config() override;
   float get_setup_priority() const override { return setup_priority::DATA; }
 
-  // ---- RemoteReceiverListener ----
   bool on_receive(remote_base::RemoteReceiveData data) override;
 
-  // ---- climate ----
   climate::ClimateTraits traits() override;
   void control(const climate::ClimateCall &call) override;
 
@@ -151,7 +145,7 @@ class MHIZGSClimate final : public climate::Climate,
   const uint8_t *get_last_frame() const { return this->last_frame_; }
   bool get_last_frame_valid() const { return this->last_frame_valid_; }
 
-  // ---- Строковые помощники (zero-alloc, const char*) ----
+  // ---- Строковые помощники (zero-alloc) ----
   static const char *mode_code_to_str(uint8_t code);
   static const char *fan_code_to_str(uint8_t code);
   static const char *vert_code_to_str(uint8_t code);
@@ -163,12 +157,17 @@ class MHIZGSClimate final : public climate::Climate,
   static bool hor_from_string(const char *s, uint8_t &code);
   static bool timer_mode_from_string(const char *s, uint8_t &mode);
 
-  // ---- Триггер "принята команда с пульта" ----
   void add_on_remote_state_callback(std::function<void()> &&callback) {
     this->remote_state_callback_.add(std::move(callback));
   }
 
  private:
+  struct RecentFrame {
+    uint8_t bytes[kFrameSize]{};
+    uint32_t ms{0};
+    bool valid{false};
+  };
+
   static bool is_valid_mode_(uint8_t c);
   static bool is_valid_fan_(uint8_t c);
   static bool is_valid_vert_(uint8_t c);
@@ -178,6 +177,10 @@ class MHIZGSClimate final : public climate::Climate,
   static bool is_complement_(uint8_t a, uint8_t b) { return (a ^ b) == 0xFFU; }
   static uint8_t climate_mode_to_code_(climate::ClimateMode mode);
   static uint8_t climate_fan_to_code_(climate::ClimateFanMode fan);
+
+  uint8_t get_current_target_temp_u8_() const;
+  bool is_duplicate_frame_(const uint8_t *bytes, uint32_t now) const;
+  void record_recent_frame_(const uint8_t *bytes, uint32_t now);
 
   bool decode_fields_(const uint8_t *bytes, Command &out);
   void encode_frame_(const Command &cmd, uint8_t *out);
@@ -204,9 +207,10 @@ class MHIZGSClimate final : public climate::Climate,
 
   uint8_t last_frame_[kFrameSize]{};
   bool last_frame_valid_{false};
-  uint8_t prev_rx_frame_[kFrameSize]{};
-  uint32_t prev_rx_ms_{0};
-  bool prev_rx_valid_{false};
+
+  // История из 2 последних кадров (TX/RX) для защиты от эхо-гонки RMT
+  RecentFrame recent_frames_[2]{};
+  uint8_t recent_idx_{0};
 
   CallbackManager<void()> remote_state_callback_;
 };

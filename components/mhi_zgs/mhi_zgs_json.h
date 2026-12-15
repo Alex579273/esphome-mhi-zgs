@@ -9,8 +9,7 @@
 namespace esphome {
 namespace mhi_zgs {
 
-/// Применяет входящую JSON-команду (например, из MQTT топика .../set) к драйверу.
-/// Возвращает true, если команда валидна и передана по ИК (или вызван сервисный коллбэк).
+/// Применяет входящую JSON-команду к драйверу.
 bool apply_json_command(MHIZGSClimate *ac, JsonObjectConst root);
 
 /// Заполняет JsonObject актуальным состоянием кондиционера для публикации в MQTT.
@@ -18,4 +17,6 @@ void fill_json_state(const MHIZGSClimate *ac, JsonObject root);
 
 }  // namespace mhi_zgs
 }  // namespace esphome
+#else
+#error "mhi_zgs_json.h requires the 'json' component (enable 'mqtt:' or 'json:' in your YAML)"
 #endif  // USE_JSON
