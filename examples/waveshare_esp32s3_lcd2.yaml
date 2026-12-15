@@ -25,7 +25,7 @@ psram:
 external_components:
   - source:
       type: git
-      url: https://github.com
+      url: https://github.com/Alex579273/esphome-mhi-zgs
     components: [mhi_zgs]
 
 # ============================================================================
