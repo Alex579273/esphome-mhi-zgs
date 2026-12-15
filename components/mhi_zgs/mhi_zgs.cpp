@@ -219,7 +219,7 @@ bool MHIZGSClimate::on_receive(remote_base::RemoteReceiveData data) {
   if (n < needed + 2)
     return false;
 
-  for (int32_t i = 0; i + 1 + needed <= n; ++i) {
+  for (int32_t i = 0; i + 2 + needed <= n; ++i) {
     const int32_t mark = data[i];
     const int32_t space = -data[i + 1];  // ожидаем mark > 0 и space < 0
     if (mark < kHeaderMarkMinUs || mark > kHeaderMarkMaxUs || space < kHeaderSpaceMinUs ||
