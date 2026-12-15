@@ -208,8 +208,9 @@ class MHIZGSClimate final : public climate::Climate,
   uint8_t last_frame_[kFrameSize]{};
   bool last_frame_valid_{false};
 
-  // История из 2 последних кадров (TX/RX) для защиты от эхо-гонки RMT
-  RecentFrame recent_frames_[2]{};
+  // История из 4 последних кадров (TX/RX) для защиты от эхо-гонки RMT
+  static constexpr size_t kRecentHistorySize = 4U;
+  RecentFrame recent_frames_[kRecentHistorySize]{};
   uint8_t recent_idx_{0};
 
   CallbackManager<void()> remote_state_callback_;
