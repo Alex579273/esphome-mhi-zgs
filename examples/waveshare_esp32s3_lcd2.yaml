@@ -152,7 +152,7 @@ climate:
       then:
         - logger.log:
             format: "MHI: accepted frame from IR remote"
-            level: INFO
+            level: WARN
 
 # ---- Публикация состояния в MQTT (сериализация в C++) ----
 script:
