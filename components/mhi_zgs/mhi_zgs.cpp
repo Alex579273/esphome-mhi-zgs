@@ -195,7 +195,7 @@ bool MHIZGSClimate::timer_mode_from_string(const char *s, uint8_t &mode) { retur
 // ---------------- Дедупликация (кольцо из 2 кадров) ----------------
 
 bool MHIZGSClimate::is_duplicate_frame_(const uint8_t *bytes, uint32_t now) const {
-  for (size_t i = 0; i < 2; ++i) {
+  for (size_t i = 0; i < kRecentHistorySize; ++i) {
     if (this->recent_frames_[i].valid && (now - this->recent_frames_[i].ms) < kDuplicateWindowMs &&
         std::memcmp(this->recent_frames_[i].bytes, bytes, kFrameSize) == 0) {
       return true;
@@ -208,7 +208,7 @@ void MHIZGSClimate::record_recent_frame_(const uint8_t *bytes, uint32_t now) {
   std::memcpy(this->recent_frames_[this->recent_idx_].bytes, bytes, kFrameSize);
   this->recent_frames_[this->recent_idx_].ms = now;
   this->recent_frames_[this->recent_idx_].valid = true;
-  this->recent_idx_ = static_cast<uint8_t>((this->recent_idx_ + 1U) & 0x01U);
+  this->recent_idx_ = static_cast<uint8_t>((this->recent_idx_ + 1U) % kRecentHistorySize);
 }
 
 // ---------------- Приём ИК ----------------
