@@ -571,7 +571,8 @@ bool MHIZGSClimate::set_current_temperature(float celsius) {
 }
 
 void MHIZGSClimate::control(const climate::ClimateCall &call) {
-  Command c = this->get_command();
+  const Command orig = this->get_command();
+  Command c = orig;
 
   if (call.get_mode().has_value()) {
     const auto m = *call.get_mode();
@@ -625,6 +626,16 @@ void MHIZGSClimate::control(const climate::ClimateCall &call) {
         c.hor_code = this->last_fixed_hor_code_;
         break;
     }
+  }
+  // Если команда не изменилась (например, двигали температуру в режиме AUTO),
+  // не забиваем ИК-эфир лишним кадром, а просто синхронизируем UI.
+  if (this->state_known_ && c.power_on == orig.power_on && c.mode_code == orig.mode_code &&
+      c.temperature_c == orig.temperature_c && c.fan_code == orig.fan_code &&
+      c.vert_code == orig.vert_code && c.hor_code == orig.hor_code &&
+      c.auto_offset == orig.auto_offset && c.clean == orig.clean &&
+      c.allergen == orig.allergen && c.timer_mode == orig.timer_mode) {
+    this->publish_state();
+    return;
   }
 
   if (!this->send_command(c)) {
