@@ -84,20 +84,21 @@ mqtt:
     qos: 1
     retain: true
 
-  # Приём команд из JSON (парсинг выполняется в C++ хелпере mhi_zgs_json.h)
+  # ---- Разбор JSON-команды делегирован в C++ модуль mhi_zgs_json ----
   on_json_message:
     topic: home/devices/climate/ac01/set
     qos: 0
     then:
       - lambda: |-
-          #include "esphome/components/mhi_zgs/mhi_zgs_json.h"
+          // Сервисная команда: {"cmd":"restart"}
           if (x["cmd"].is<const char *>()) {
             if (strcmp(x["cmd"].as<const char *>(), "restart") == 0) {
               id(restart_panel_btn).press();
             }
             return;
           }
-          mhi_zgs::apply_json_command(id(mhi_ac), x);
+          if (!mhi_zgs::apply_json_command(id(mhi_ac), x)) {
+            ESP_LOGW("ac_gateway", "JSON command rejected");
 
   on_connect:
     then:
@@ -180,6 +181,24 @@ sensor:
     id: wifi_rssi
     update_interval: 60s
     internal: true
+   - platform: sht3xd
+    i2c_id: bus_i2c
+    address: 0x44
+    update_interval: 30s
+    temperature:
+      name: "Room Temperature"
+      id: indoor_temp_sensor
+      internal: true
+      filters:
+        - offset: -1.5   # лёгкая компенсация нагрева от платы и экрана
+      on_value:
+        then:
+          - lambda: |-
+              id(mhi_ac)->set_current_temperature(x);
+    humidity:
+      name: "Room Humidity"
+      id: indoor_humidity_sensor
+      internal: true   
 text_sensor:
   - platform: wifi_info
     ip_address:
@@ -300,6 +319,7 @@ display:
       it.rectangle(0, 0, 320, 240, Color(80, 80, 80));
       it.rectangle(3, 3, 314, 234, Color(0, 180, 0));
 
+      // Часы (статичное двоеточие снижает нагрузку на перерисовку)
       auto time_now = id(local_time).now();
       if (time_now.is_valid()) {
         it.strftime(15, 12, id(small), Color(255, 180, 0), "%H:%M", time_now);
@@ -307,6 +327,7 @@ display:
         it.print(15, 12, id(small), Color(120, 120, 120), "--:--");
       }
 
+      // IP (буфер корректного размера + проверка is_set)
       if (id(my_wifi).is_connected()) {
         char ip_buf[network::IP_ADDRESS_BUFFER_SIZE] = {0};
         const auto ips = id(my_wifi).get_ip_addresses();
@@ -321,6 +342,7 @@ display:
       }
       it.line(10, 34, 310, 34, Color(80, 80, 80));
 
+      // Строки состояния (стековые буферы, без кучи)
       char power_buf[8];
       char mode_buf[12];
       char temp_buf[24];
@@ -375,7 +397,19 @@ display:
         snprintf(hor_buf, sizeof(hor_buf), "%s", known ? "OFF" : "---");
       } else {
         snprintf(vert_buf, sizeof(vert_buf), "%s", mhi_zgs::MHIZGSClimate::vert_code_to_str(ac->get_vert_code()));
-        snprintf(hor_buf, sizeof(hor_buf), "%s", mhi_zgs::MHIZGSClimate::hor_code_to_str(ac->get_hor_code()));
+        switch (ac->get_hor_code()) {
+          case mhi_zgs::MHIZGSClimate::kHorOff:          snprintf(hor_buf, sizeof(hor_buf), "OFF");     break;
+          case mhi_zgs::MHIZGSClimate::kHorSwing:        snprintf(hor_buf, sizeof(hor_buf), "< - >");   break;
+          case mhi_zgs::MHIZGSClimate::kHorBothLeft:     snprintf(hor_buf, sizeof(hor_buf), "/  /");      break;
+          case mhi_zgs::MHIZGSClimate::kHorLeftCenter:   snprintf(hor_buf, sizeof(hor_buf), "/  |");      break;
+          case mhi_zgs::MHIZGSClimate::kHorBothCenter:   snprintf(hor_buf, sizeof(hor_buf), "|  |");      break;
+          case mhi_zgs::MHIZGSClimate::kHorCenterRight:  snprintf(hor_buf, sizeof(hor_buf), "|  \\");     break;
+          case mhi_zgs::MHIZGSClimate::kHorBothRight:    snprintf(hor_buf, sizeof(hor_buf), "\\  \\");    break;
+          case mhi_zgs::MHIZGSClimate::kHorOutwards:     snprintf(hor_buf, sizeof(hor_buf), "/  \\");     break;
+          case mhi_zgs::MHIZGSClimate::kHorInwards:      snprintf(hor_buf, sizeof(hor_buf), "\\  /");     break;
+          case mhi_zgs::MHIZGSClimate::kHor3dAuto:      snprintf(hor_buf, sizeof(hor_buf), "< 3D >"); break;
+          default:                                       snprintf(hor_buf, sizeof(hor_buf), "?");       break;
+        }
       }
 
       if (!known) {
@@ -395,6 +429,7 @@ display:
       snprintf(three_d_buf, sizeof(three_d_buf), "%s",
                (known && on && ac->get_hor_code() == mhi_zgs::MHIZGSClimate::kHor3dAuto) ? "ON" : "OFF");
 
+      // Таймер может быть взведён и на выключенном блоке — не гейтим по on.
       if (!known) {
         snprintf(timer_buf, sizeof(timer_buf), "---");
       } else {
@@ -413,6 +448,7 @@ display:
         snprintf(hex_buf, sizeof(hex_buf), "Waiting for IR...");
       }
 
+      // Левая колонка
       it.printf(15, 45,  id(small), Color(150, 150, 150), "ПИТАНИЕ:");
       it.printf(85, 45,  id(small), Color(255, 255, 0),   "%s", power_buf);
       it.printf(15, 73,  id(small), Color(150, 150, 150), "РЕЖИМ:");
@@ -422,6 +458,7 @@ display:
       it.printf(15, 129, id(small), Color(150, 150, 150), "ПОТОК:");
       it.printf(85, 129, id(small), Color(255, 255, 0),   "%s", fan_buf);
 
+      // Правая колонка
       it.printf(165, 45,  id(small), Color(150, 150, 150), "ВЕРТ:");
       it.printf(235, 45,  id(small), Color(0, 240, 255),   "%s", vert_buf);
       it.printf(165, 73,  id(small), Color(150, 150, 150), "ГОРИЗ:");
@@ -432,23 +469,39 @@ display:
       it.printf(235, 129, id(small), Color(0, 240, 255),   "%s", three_d_buf);
       it.line(10, 158, 310, 158, Color(80, 80, 80));
 
+      // Отладочный дамп и режим таймера/сна
       it.printf(15, 164, id(small), Color(46, 204, 113), "(B4..B10): %s", hex_buf);
       it.printf(15, 184, id(small), Color(241, 196, 15), "ТАЙМЕР/СОН: %s", timer_buf);
       it.line(10, 204, 310, 204, Color(80, 80, 80));
 
-      if (std::isfinite(id(outdoor_temp_sub).state)) {
-        it.printf(15, 210, id(small), Color(255, 135, 0), "Улица: %.1f°C", id(outdoor_temp_sub).state);
+      char out_buf[32];
+      char in_buf[32];
+
+      const float out_t = id(outdoor_temp_sub).state;
+      const float out_h = id(outdoor_humidity_sub).state;
+      if (std::isfinite(out_t) && std::isfinite(out_h)) {
+        snprintf(out_buf, sizeof(out_buf), "УЛИЦА(%+.1f°C/%.0f%%)", out_t, out_h);
+      } else if (std::isfinite(out_t)) {
+        snprintf(out_buf, sizeof(out_buf), "УЛИЦА(%+.1f°C/--%%)", out_t);
       } else {
-        it.print(15, 210, id(small), Color(120, 120, 120), "Улица: --.-°C");
-      }
-      if (std::isfinite(id(outdoor_humidity_sub).state)) {
-        it.printf(180, 210, id(small), Color(0, 190, 255), "Влажность: %.0f%%", id(outdoor_humidity_sub).state);
-      } else {
-        it.print(180, 210, id(small), Color(120, 120, 120), "Влажность: --%%");
+        snprintf(out_buf, sizeof(out_buf), "УЛИЦА(--.-°C/--%%)");
       }
 
+      const float in_t = id(indoor_temp_sensor).state;
+      const float in_h = id(indoor_humidity_sensor).state;
+      if (std::isfinite(in_t) && std::isfinite(in_h)) {
+        snprintf(in_buf, sizeof(in_buf), "ДОМ(%+.1f°C/%.0f%%)", in_t, in_h);
+      } else if (std::isfinite(in_t)) {
+        snprintf(in_buf, sizeof(in_buf), "ДОМ(%+.1f°C/--%%)", in_t);
+      } else {
+        snprintf(in_buf, sizeof(in_buf), "ДОМ(--.-°C/--%%)");
+      }
+
+      it.printf(12,  210, id(small), Color(255, 135, 0), "%s", out_buf);
+      it.printf(308, 210, id(small), Color(0, 220, 130), TextAlign::TOP_RIGHT, "%s", in_buf);
+
 # ============================================================================
-# БЛОК 7: ТАЙМЕРЫ (телеметрия + периодическая перепубликация состояния)
+# БЛОК 6: ТАЙМЕРЫ (телеметрия + периодическая перепубликация состояния)
 # ============================================================================
 interval:
   - interval: 60s
